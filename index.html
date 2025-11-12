@@ -1,0 +1,300 @@
+<button onclick="connect();">Connect Controller</button>
+
+<span id="fwinfo"></span>
+
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+
+<script>
+    var device = null;
+    var mode = 0;
+
+    async function disconnect() {
+        if (device == null)
+            return;
+        if (mode == 1)
+            ds4_reset();
+        else
+            ds5_reset();
+        mode = 0;
+        device.close();
+        device = null;
+        $("#offlinebar").show();
+        $("#onlinebar").hide();
+        $("#mainmenu").hide();
+    }
+
+    async function ds4_reset() {
+        try {
+            await device.sendFeatureReport(0xa0, alloc_req(0xa0, [4, 1, 0]))
+        } catch (error) { }
+    }
+
+    async function ds5_reset() {
+        try {
+            await device.sendFeatureReport(0x80, alloc_req(0x80, [1, 1, 0]))
+        } catch (error) { }
+    }
+
+    function alloc_req(id, data = []) {
+        len = data.length;
+        try {
+            fr = device.collections[0].featureReports;
+            fr.forEach((e) => {
+                if (e.reportId == id) {
+                    len = e.items[0].reportCount;
+                }
+            }
+            );
+        } catch (e) {
+            console.log(e);
+        }
+        out = new Uint8Array(len);
+        for (i = 0; i < data.length && i < len; i++) {
+            out[i] = data[i];
+        }
+        return out;
+    }
+
+    async function connect() {
+        try {
+            $("#connect").prop("disabled", true);
+            $("#connectspinner").show();
+            await new Promise(r => setTimeout(r, 100));
+
+            let ds4v1 = {
+                vendorId: 0x054c,
+                productId: 0x05c4
+            };
+            let ds4v2 = {
+                vendorId: 0x054c,
+                productId: 0x09cc
+            };
+            let ds5 = {
+                vendorId: 0x054c,
+                productId: 0x0ce6
+            };
+            let ds5edge = {
+                vendorId: 0x054c,
+                productId: 0x0df2
+            };
+            let requestParams = {
+                filters: [ds4v1, ds4v2, ds5, ds5edge]
+            };
+
+            // var devices = await navigator.hid.getDevices();
+            // if (devices.length == 0) {
+            devices = await navigator.hid.requestDevice(requestParams);
+            // }
+
+            if (devices.length == 0) {
+                $("#connect").prop("disabled", false);
+                $("#connectspinner").hide();
+                // show_popup("Connect Error!");
+                return;
+            }
+
+            if (devices.length > 1) {
+                $("#connect").prop("disabled", false);
+                $("#connectspinner").hide();
+                show_popup("Please connect only one controller at time.");
+                return;
+            }
+
+            await devices[0].open();
+
+            device = devices[0]
+            device.oninputreport = continue_connection
+
+        } catch (error) {
+            $("#connect").prop("disabled", false);
+            $("#connectspinner").hide();
+            show_popup("Error: " + error);
+            return;
+        }
+    }
+
+    async function continue_connection(report) {
+        try {
+            device.oninputreport = null;
+            var reportLen = report.data.byteLength;
+
+            var connected = false;
+
+            // Detect if the controller is connected via USB
+            // if (reportLen != 63) {
+            //     $("#connect").prop("disabled", false);
+            //     $("#connectspinner").hide();
+            //     disconnect();
+            //     show_popup("Please connect the device using a USB cable.")
+            //     return;
+            // }
+
+            if (device.productId == 0x05c4) {
+                if (await ds4_info()) {
+                    connected = true;
+                    devname = ("Sony DualShock 4 V1");
+                    mode = 1;
+                }
+            } else if (device.productId == 0x09cc) {
+                if (await ds4_info()) {
+                    connected = true;
+                    devname = ("Sony DualShock 4 V2");
+                    mode = 1;
+                }
+            } else if (device.productId == 0x0ce6) {
+                if (await ds5_info()) {
+                    connected = true;
+                    mode = 2;
+                    devname = ("Sony DualSense");
+                }
+            } else if (device.productId == 0x0df2) {
+                if (await ds5_info('Edge')) {
+                    connected = true;
+                    devname = ("Sony DualSense Edge");
+                    mode = 0;
+                }
+            } else {
+                $("#connect").prop("disabled", false);
+                $("#connectspinner").hide();
+                show_popup(("Connected invalid device: ") + dec2hex(device.vendorId) + ":" + dec2hex(device.productId))
+                disconnect();
+                return;
+            }
+
+            if (connected) {
+                $("#devname").text(devname + " (" + dec2hex(device.vendorId) + ":" + dec2hex(device.productId) + ")");
+                $("#offlinebar").hide();
+                $("#onlinebar").show();
+                $("#mainmenu").show();
+            } else {
+                show_popup(("Connected invalid device: ") + ("Error 1"));
+                $("#connect").prop("disabled", false);
+                $("#connectspinner").hide();
+                disconnect();
+                return;
+            }
+
+            $("#connect").prop("disabled", false);
+            $("#connectspinner").hide();
+        } catch (error) {
+            $("#connect").prop("disabled", false);
+            $("#connectspinner").hide();
+            show_popup("Error: " + error);
+            return;
+        }
+    }
+
+    async function ds4_info() {
+        try {
+            const view = await device.receiveFeatureReport(0xa3);
+            var cmd = view.getUint8(0, true);
+            if (cmd != 0xa3 || view.buffer.byteLength != 49) {
+                return false;
+            }
+
+            var hw_ver_minor = view.getUint16(0x23, true)
+            clear_info();
+            append_info(("Your PS4 Controller BDM Model :"), '<span style="color: blue">' + ds4_hw_to_bm(hw_ver_minor) + '</span>');
+
+        } catch (e) {
+            show_popup(("Cannot read controller information"));
+            return false;
+        }
+        return true;
+    }
+
+    function ds4_hw_to_bm(hw_ver) {
+        a = hw_ver >> 8;
+        if (a == 0x31) {
+            return "JDM-001";
+        } else if (a == 0x43) {
+            return "JDM-011";
+        } else if (a == 0x54) {
+            return "JDM-030";
+        } else if (a >= 0x64 && a <= 0x74) {
+            return "JDM-040";
+        } else if ((a > 0x80 && a < 0x84) || a == 0x93) {
+            return "JDM-020";
+        } else if (a == 0xa4) {
+            return "JDM-050";
+        } else if (a == 0xb0) {
+            return "JDM-055 (Scuf?)";
+        } else if (a == 0xb4) {
+            return "JDM-055";
+        } else {
+            if (is_rare(hw_ver))
+                return "WOW!";
+            return "Unknown: 0x" + hw_ver;
+        }
+    }
+
+    async function ds5_info(text = '') {
+        try {
+            const view = await device.receiveFeatureReport(0x20);
+            var cmd = view.getUint8(0, true);
+            if (cmd != 0x20 || view.buffer.byteLength != 64)
+                return false;
+
+            var hwinfo = view.getUint32(24, true);
+
+            clear_info();
+            append_info(("Your PS5 " + text + " Controller BDM Model :"), '<span style="color: blue">' + ds5_hw_to_bm(hwinfo) + '</span>');
+
+        } catch (e) {
+            show_popup(("Cannot read controller information"));
+            return false;
+        }
+        return true;
+    }
+
+    function ds5_hw_to_bm(hw_ver) {
+        a = (hw_ver >> 8) & 0xff;
+        console.log(a)
+        if (a == 0x03) {
+            return "BDM-010";
+        } else if (a == 0x04) {
+            return "BDM-020";
+        } else if (a == 0x05) {
+            return "BDM-030";
+        } else if (a == 0x06) {
+            return "BDM-040";
+        } else if (a == 0x07 || a == 0x08) {
+            return "BDM-050";
+        } else if (a == 0x11) {
+            return "BDM-060";
+        } else {
+            return "Unknown: 0x" + hw_ver;
+        }
+    }
+
+    function clear_info() {
+        $("#fwinfo").html("");
+    }
+
+    function append_info(key, value) {
+        // TODO escape html
+        var s = '<div class="hstack"><p class="fw-bold" style="font-size: 16px;">' + key + '</p><p class="ms-2" style="font-size: 16px;">' + value + '</p></div>';
+        $("#fwinfo").html($("#fwinfo").html() + s);
+    }
+
+    function dec2hex(i) {
+        return (i + 0x10000).toString(16).substr(-4).toUpperCase();
+    }
+
+    function dec2hex32(i) {
+        return (i + 0x100000000).toString(16).substr(-8).toUpperCase();
+    }
+
+    function dec2hex8(i) {
+        return (i + 0x100).toString(16).substr(-2).toUpperCase();
+    }
+
+    function show_popup(text, is_html = false) {
+        if (is_html) {
+            $("#ModalBody").htm(text);
+        } else {
+            $("#ModalBody").text(text);
+        }
+        new bootstrap.Modal(document.getElementById('msgModal'), {}).show()
+    }
+</script>
