@@ -1,300 +1,246 @@
-<button onclick="connect();">Connect Controller</button>
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Controller Detector</title>
 
-<span id="fwinfo"></span>
-
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 
+<style>
+    body {
+        font-family: 'Inter', sans-serif;
+        background: radial-gradient(circle at center, #0e0e0e, #000);
+        color: #fff;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        height: 100vh;
+        margin: 0;
+    }
+
+    .container {
+        text-align: center;
+        background: rgba(255,255,255,0.05);
+        border: 1px solid rgba(255,255,255,0.1);
+        border-radius: 20px;
+        padding: 40px;
+        width: 350px;
+        box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        transition: all 0.4s ease;
+    }
+
+    .container.connected {
+        border-color: #00d084;
+        box-shadow: 0 0 25px rgba(0, 208, 132, 0.4);
+    }
+
+    h1 {
+        font-size: 1.3rem;
+        margin-bottom: 1rem;
+    }
+
+    #status {
+        margin-top: 1rem;
+        font-size: 0.95rem;
+        color: #aaa;
+    }
+
+    #fwinfo {
+        margin-top: 1rem;
+        font-size: 1rem;
+        color: #00d084;
+        font-weight: 600;
+    }
+
+    button {
+        background: linear-gradient(135deg, #007bff, #00b7ff);
+        border: none;
+        color: #fff;
+        padding: 12px 25px;
+        border-radius: 12px;
+        cursor: pointer;
+        font-size: 1rem;
+        font-weight: 600;
+        transition: all 0.3s;
+        box-shadow: 0 5px 15px rgba(0,123,255,0.3);
+    }
+
+    button:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 7px 20px rgba(0,123,255,0.4);
+    }
+
+    .controller-icon {
+        font-size: 48px;
+        margin-bottom: 15px;
+        transition: transform 0.3s ease;
+    }
+
+    .connected .controller-icon {
+        transform: scale(1.1);
+        color: #00d084;
+    }
+
+    #devname {
+        margin-top: 10px;
+        font-size: 1rem;
+        font-weight: 500;
+        color: #fff;
+    }
+</style>
+</head>
+<body>
+<div class="container" id="controllerUI">
+    <div class="controller-icon">🎮</div>
+    <h1>Controller Connection</h1>
+    <button id="connectBtn" onclick="connect()">Bağlan</button>
+    <div id="status">Durum: <span style="color:#ff5555;">Bağlı değil</span></div>
+    <div id="devname"></div>
+    <div id="fwinfo"></div>
+</div>
+
 <script>
+    // Senin paylaştığın script buraya eklenecek.
+    // Tek fark: bazı id’leri bu arayüzdeki isimlerle eşleştireceğiz.
+
     var device = null;
     var mode = 0;
 
     async function disconnect() {
-        if (device == null)
-            return;
-        if (mode == 1)
-            ds4_reset();
-        else
-            ds5_reset();
+        if (device == null) return;
+        if (mode == 1) ds4_reset(); else ds5_reset();
         mode = 0;
         device.close();
         device = null;
-        $("#offlinebar").show();
-        $("#onlinebar").hide();
-        $("#mainmenu").hide();
+        $("#controllerUI").removeClass("connected");
+        $("#status").html('Durum: <span style="color:#ff5555;">Bağlı değil</span>');
+        $("#devname").text('');
+        $("#fwinfo").html('');
     }
 
     async function ds4_reset() {
-        try {
-            await device.sendFeatureReport(0xa0, alloc_req(0xa0, [4, 1, 0]))
-        } catch (error) { }
+        try { await device.sendFeatureReport(0xa0, alloc_req(0xa0, [4, 1, 0])) } catch (error) { }
     }
 
     async function ds5_reset() {
-        try {
-            await device.sendFeatureReport(0x80, alloc_req(0x80, [1, 1, 0]))
-        } catch (error) { }
+        try { await device.sendFeatureReport(0x80, alloc_req(0x80, [1, 1, 0])) } catch (error) { }
     }
 
     function alloc_req(id, data = []) {
-        len = data.length;
+        let len = data.length;
         try {
-            fr = device.collections[0].featureReports;
-            fr.forEach((e) => {
-                if (e.reportId == id) {
-                    len = e.items[0].reportCount;
-                }
-            }
-            );
-        } catch (e) {
-            console.log(e);
-        }
-        out = new Uint8Array(len);
-        for (i = 0; i < data.length && i < len; i++) {
-            out[i] = data[i];
-        }
+            let fr = device.collections[0].featureReports;
+            fr.forEach((e) => { if (e.reportId == id) len = e.items[0].reportCount; });
+        } catch (e) { console.log(e); }
+        let out = new Uint8Array(len);
+        for (let i = 0; i < data.length && i < len; i++) out[i] = data[i];
         return out;
     }
 
     async function connect() {
         try {
-            $("#connect").prop("disabled", true);
-            $("#connectspinner").show();
+            $("#connectBtn").prop("disabled", true).text("Bağlanıyor...");
             await new Promise(r => setTimeout(r, 100));
 
-            let ds4v1 = {
-                vendorId: 0x054c,
-                productId: 0x05c4
-            };
-            let ds4v2 = {
-                vendorId: 0x054c,
-                productId: 0x09cc
-            };
-            let ds5 = {
-                vendorId: 0x054c,
-                productId: 0x0ce6
-            };
-            let ds5edge = {
-                vendorId: 0x054c,
-                productId: 0x0df2
-            };
-            let requestParams = {
-                filters: [ds4v1, ds4v2, ds5, ds5edge]
-            };
+            const filters = [
+                { vendorId: 0x054c, productId: 0x05c4 }, // DS4v1
+                { vendorId: 0x054c, productId: 0x09cc }, // DS4v2
+                { vendorId: 0x054c, productId: 0x0ce6 }, // DS5
+                { vendorId: 0x054c, productId: 0x0df2 }  // DS5 Edge
+            ];
 
-            // var devices = await navigator.hid.getDevices();
-            // if (devices.length == 0) {
-            devices = await navigator.hid.requestDevice(requestParams);
-            // }
-
-            if (devices.length == 0) {
-                $("#connect").prop("disabled", false);
-                $("#connectspinner").hide();
-                // show_popup("Connect Error!");
+            const devices = await navigator.hid.requestDevice({ filters });
+            if (!devices.length) {
+                $("#connectBtn").prop("disabled", false).text("Bağlan");
                 return;
             }
 
-            if (devices.length > 1) {
-                $("#connect").prop("disabled", false);
-                $("#connectspinner").hide();
-                show_popup("Please connect only one controller at time.");
-                return;
-            }
-
-            await devices[0].open();
-
-            device = devices[0]
-            device.oninputreport = continue_connection
-
+            device = devices[0];
+            await device.open();
+            device.oninputreport = continue_connection;
         } catch (error) {
-            $("#connect").prop("disabled", false);
-            $("#connectspinner").hide();
-            show_popup("Error: " + error);
-            return;
+            $("#connectBtn").prop("disabled", false).text("Bağlan");
+            alert("Hata: " + error);
         }
     }
 
     async function continue_connection(report) {
         try {
             device.oninputreport = null;
-            var reportLen = report.data.byteLength;
-
             var connected = false;
+            var devname = '';
 
-            // Detect if the controller is connected via USB
-            // if (reportLen != 63) {
-            //     $("#connect").prop("disabled", false);
-            //     $("#connectspinner").hide();
-            //     disconnect();
-            //     show_popup("Please connect the device using a USB cable.")
-            //     return;
-            // }
-
-            if (device.productId == 0x05c4) {
-                if (await ds4_info()) {
-                    connected = true;
-                    devname = ("Sony DualShock 4 V1");
-                    mode = 1;
-                }
-            } else if (device.productId == 0x09cc) {
-                if (await ds4_info()) {
-                    connected = true;
-                    devname = ("Sony DualShock 4 V2");
-                    mode = 1;
-                }
+            if (device.productId == 0x05c4 || device.productId == 0x09cc) {
+                if (await ds4_info()) { connected = true; devname = "DualShock 4"; mode = 1; }
             } else if (device.productId == 0x0ce6) {
-                if (await ds5_info()) {
-                    connected = true;
-                    mode = 2;
-                    devname = ("Sony DualSense");
-                }
+                if (await ds5_info()) { connected = true; devname = "DualSense"; mode = 2; }
             } else if (device.productId == 0x0df2) {
-                if (await ds5_info('Edge')) {
-                    connected = true;
-                    devname = ("Sony DualSense Edge");
-                    mode = 0;
-                }
-            } else {
-                $("#connect").prop("disabled", false);
-                $("#connectspinner").hide();
-                show_popup(("Connected invalid device: ") + dec2hex(device.vendorId) + ":" + dec2hex(device.productId))
-                disconnect();
-                return;
+                if (await ds5_info('Edge')) { connected = true; devname = "DualSense Edge"; mode = 2; }
             }
 
             if (connected) {
+                $("#controllerUI").addClass("connected");
+                $("#status").html('Durum: <span style="color:#00d084;">Bağlandı</span>');
                 $("#devname").text(devname + " (" + dec2hex(device.vendorId) + ":" + dec2hex(device.productId) + ")");
-                $("#offlinebar").hide();
-                $("#onlinebar").show();
-                $("#mainmenu").show();
             } else {
-                show_popup(("Connected invalid device: ") + ("Error 1"));
-                $("#connect").prop("disabled", false);
-                $("#connectspinner").hide();
                 disconnect();
-                return;
             }
-
-            $("#connect").prop("disabled", false);
-            $("#connectspinner").hide();
+            $("#connectBtn").prop("disabled", false).text("Tekrar Bağlan");
         } catch (error) {
-            $("#connect").prop("disabled", false);
-            $("#connectspinner").hide();
-            show_popup("Error: " + error);
-            return;
+            alert("Hata: " + error);
+            disconnect();
         }
     }
 
     async function ds4_info() {
         try {
             const view = await device.receiveFeatureReport(0xa3);
-            var cmd = view.getUint8(0, true);
-            if (cmd != 0xa3 || view.buffer.byteLength != 49) {
-                return false;
-            }
-
-            var hw_ver_minor = view.getUint16(0x23, true)
-            clear_info();
-            append_info(("Your PS4 Controller BDM Model :"), '<span style="color: blue">' + ds4_hw_to_bm(hw_ver_minor) + '</span>');
-
-        } catch (e) {
-            show_popup(("Cannot read controller information"));
-            return false;
-        }
-        return true;
+            if (view.getUint8(0) != 0xa3 || view.buffer.byteLength != 49) return false;
+            const hw = view.getUint16(0x23, true);
+            $("#fwinfo").html("Model: <b style='color:#00b7ff'>" + ds4_hw_to_bm(hw) + "</b>");
+            return true;
+        } catch { return false; }
     }
 
     function ds4_hw_to_bm(hw_ver) {
-        a = hw_ver >> 8;
-        if (a == 0x31) {
-            return "JDM-001";
-        } else if (a == 0x43) {
-            return "JDM-011";
-        } else if (a == 0x54) {
-            return "JDM-030";
-        } else if (a >= 0x64 && a <= 0x74) {
-            return "JDM-040";
-        } else if ((a > 0x80 && a < 0x84) || a == 0x93) {
-            return "JDM-020";
-        } else if (a == 0xa4) {
-            return "JDM-050";
-        } else if (a == 0xb0) {
-            return "JDM-055 (Scuf?)";
-        } else if (a == 0xb4) {
-            return "JDM-055";
-        } else {
-            if (is_rare(hw_ver))
-                return "WOW!";
-            return "Unknown: 0x" + hw_ver;
-        }
+        let a = hw_ver >> 8;
+        if (a == 0x31) return "JDM-001";
+        if (a == 0x43) return "JDM-011";
+        if (a == 0x54) return "JDM-030";
+        if (a >= 0x64 && a <= 0x74) return "JDM-040";
+        if ((a > 0x80 && a < 0x84) || a == 0x93) return "JDM-020";
+        if (a == 0xa4) return "JDM-050";
+        if (a == 0xb0) return "JDM-055 (Scuf?)";
+        if (a == 0xb4) return "JDM-055";
+        return "Unknown";
     }
 
     async function ds5_info(text = '') {
         try {
             const view = await device.receiveFeatureReport(0x20);
-            var cmd = view.getUint8(0, true);
-            if (cmd != 0x20 || view.buffer.byteLength != 64)
-                return false;
-
-            var hwinfo = view.getUint32(24, true);
-
-            clear_info();
-            append_info(("Your PS5 " + text + " Controller BDM Model :"), '<span style="color: blue">' + ds5_hw_to_bm(hwinfo) + '</span>');
-
-        } catch (e) {
-            show_popup(("Cannot read controller information"));
-            return false;
-        }
-        return true;
+            if (view.getUint8(0) != 0x20 || view.buffer.byteLength != 64) return false;
+            const hwinfo = view.getUint32(24, true);
+            $("#fwinfo").html("Model: <b style='color:#00b7ff'>" + ds5_hw_to_bm(hwinfo) + "</b>");
+            return true;
+        } catch { return false; }
     }
 
     function ds5_hw_to_bm(hw_ver) {
-        a = (hw_ver >> 8) & 0xff;
-        console.log(a)
-        if (a == 0x03) {
-            return "BDM-010";
-        } else if (a == 0x04) {
-            return "BDM-020";
-        } else if (a == 0x05) {
-            return "BDM-030";
-        } else if (a == 0x06) {
-            return "BDM-040";
-        } else if (a == 0x07 || a == 0x08) {
-            return "BDM-050";
-        } else if (a == 0x11) {
-            return "BDM-060";
-        } else {
-            return "Unknown: 0x" + hw_ver;
-        }
-    }
-
-    function clear_info() {
-        $("#fwinfo").html("");
-    }
-
-    function append_info(key, value) {
-        // TODO escape html
-        var s = '<div class="hstack"><p class="fw-bold" style="font-size: 16px;">' + key + '</p><p class="ms-2" style="font-size: 16px;">' + value + '</p></div>';
-        $("#fwinfo").html($("#fwinfo").html() + s);
+        const a = (hw_ver >> 8) & 0xff;
+        if (a == 0x03) return "BDM-010";
+        if (a == 0x04) return "BDM-020";
+        if (a == 0x05) return "BDM-030";
+        if (a == 0x06) return "BDM-040";
+        if (a == 0x07 || a == 0x08) return "BDM-050";
+        if (a == 0x11) return "BDM-060";
+        return "Unknown";
     }
 
     function dec2hex(i) {
         return (i + 0x10000).toString(16).substr(-4).toUpperCase();
     }
-
-    function dec2hex32(i) {
-        return (i + 0x100000000).toString(16).substr(-8).toUpperCase();
-    }
-
-    function dec2hex8(i) {
-        return (i + 0x100).toString(16).substr(-2).toUpperCase();
-    }
-
-    function show_popup(text, is_html = false) {
-        if (is_html) {
-            $("#ModalBody").htm(text);
-        } else {
-            $("#ModalBody").text(text);
-        }
-        new bootstrap.Modal(document.getElementById('msgModal'), {}).show()
-    }
 </script>
+</body>
+</html>
